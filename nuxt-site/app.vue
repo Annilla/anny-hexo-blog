@@ -1,7 +1,17 @@
 <script setup lang="ts">
+import { canonicalSiteUrl } from "~/data/site.mjs";
+
 const route = useRoute();
 const menuOpen = ref(false);
 const currentYear = new Date().getFullYear();
+const canonicalUrl = computed(() => canonicalSiteUrl(route.path));
+
+useHead(() => ({
+  link: [{
+    rel: "canonical",
+    href: canonicalUrl.value,
+  }],
+}));
 
 watch(() => route.path, () => {
   menuOpen.value = false;
@@ -46,6 +56,12 @@ watch(() => route.path, () => {
           :aria-current="route.path.startsWith('/blog') ? 'page' : undefined"
         >
           Blog
+        </NuxtLink>
+        <NuxtLink
+          to="/search/"
+          :aria-current="route.path === '/search/' ? 'page' : undefined"
+        >
+          Search
         </NuxtLink>
       </nav>
       <button

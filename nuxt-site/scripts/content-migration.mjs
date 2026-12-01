@@ -4,6 +4,7 @@ import { access, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { resolveArticleTargetUrl } from "./article-route.mjs";
 
 const scriptDirectory = path.dirname(fileURLToPath(import.meta.url));
 const siteRoot = path.resolve(scriptDirectory, "..");
@@ -204,8 +205,14 @@ export function validateSourceContent({ sourcePath, content, kind, hexoDate }) {
   return errors;
 }
 
-export function createManifestEntry({ sourcePath, content, record }) {
+export function createManifestEntry({
+  sourcePath,
+  content,
+  record,
+  generationDate = new Date(),
+}) {
   const sourceHash = sha256(content);
+  const markdown = content.toString("utf8");
   const legacyUrl = normalizeHexoPath(record?.path ?? ignoredMarkdownPages.get(sourcePath)?.legacyPath);
   const brand = brandPages.get(sourcePath);
 
@@ -218,7 +225,7 @@ export function createManifestEntry({ sourcePath, content, record }) {
       targetUrl: null,
       contentPath: null,
       contentHash: null,
-      assets: extractAssets(content.toString("utf8"), sourcePath),
+      assets: extractAssets(markdown, sourcePath),
       published: false,
       exclusionReason: "Hexo 未公開此來源；保留盤點記錄但不匯入內容。",
     };
@@ -233,7 +240,7 @@ export function createManifestEntry({ sourcePath, content, record }) {
       targetUrl: brand.targetUrl,
       contentPath: `content/imported/${brand.contentPath}`,
       contentHash: sourceHash,
-      assets: extractAssets(content.toString("utf8"), sourcePath),
+      assets: extractAssets(markdown, sourcePath),
       published: record?.published !== false,
       exclusionReason: null,
     };
@@ -249,7 +256,7 @@ export function createManifestEntry({ sourcePath, content, record }) {
       targetUrl: ignoredPage.targetUrl,
       contentPath: null,
       contentHash: null,
-      assets: extractAssets(content.toString("utf8"), sourcePath),
+      assets: extractAssets(markdown, sourcePath),
       published: record?.published !== false,
       exclusionReason: ignoredPage.reason,
     };
@@ -257,15 +264,21 @@ export function createManifestEntry({ sourcePath, content, record }) {
 
   if (record?.source?.startsWith("_posts/")) {
     const relativePostPath = record.source.slice("_posts/".length);
+    const contentPath = `content/imported/articles/${relativePostPath}`;
     return {
       sourcePath,
       sourceHash,
       kind: "article",
       legacyUrls: legacyUrl ? [legacyUrl] : [],
-      targetUrl: legacyUrl,
-      contentPath: `content/imported/articles/${relativePostPath}`,
+      targetUrl: resolveArticleTargetUrl({
+        contentPath,
+        generationDate,
+        legacyUrl,
+        publicationDate: record.date ?? frontmatterField(markdown, "date"),
+      }),
+      contentPath,
       contentHash: sourceHash,
-      assets: extractAssets(content.toString("utf8"), sourcePath),
+      assets: extractAssets(markdown, sourcePath),
       published: record.published !== false,
       exclusionReason: null,
     };
@@ -279,7 +292,7 @@ export function createManifestEntry({ sourcePath, content, record }) {
     targetUrl: legacyUrl,
     contentPath: null,
     contentHash: null,
-    assets: extractAssets(content.toString("utf8"), sourcePath),
+    assets: extractAssets(markdown, sourcePath),
     published: record?.published === true,
     exclusionReason: record
       ? "此來源不是已確認的文章或品牌頁；需確認 Nuxt 對應內容後再遷移。"
@@ -357,6 +370,9 @@ export function validateManifestState({ entries, currentSources, sourceHashes, t
     }
     if (entry.published && !entry.targetUrl) {
       errors.push({ sourcePath: entry.sourcePath, message: "公開來源缺少目標路由。" });
+    }
+    if (entry.kind === "article" && entry.published && !entry.contentPath) {
+      errors.push({ sourcePath: entry.sourcePath, message: "公開文章缺少 Nuxt 匯入內容路徑。" });
     }
     if (entry.kind === "excluded" && !entry.exclusionReason) {
       errors.push({ sourcePath: entry.sourcePath, message: "排除來源缺少原因。" });
@@ -462,7 +478,7 @@ function makeErrorList(entries) {
   return entries.map((entry) => `${entry.sourcePath}: ${entry.message}`);
 }
 
-async function buildEntries() {
+async function buildEntries({ generationDate = new Date() } = {}) {
   const records = await loadHexoRecords();
   const files = await listMarkdownFiles(sourceRoot);
   const entries = [];
@@ -474,6 +490,7 @@ async function buildEntries() {
       sourcePath,
       content,
       record: records.get(sourcePath),
+      generationDate,
     });
     entries.push(entry);
   }
@@ -569,9 +586,9 @@ export async function planWrites(entries, previousManifest, { siteDirectory = si
   return writes;
 }
 
-async function runImport() {
+async function runImport({ generationDate = new Date() } = {}) {
   const previousManifest = await readManifest();
-  const entries = await buildEntries();
+  const entries = await buildEntries({ generationDate });
   const writes = await planWrites(entries, previousManifest);
   for (const write of writes) await writeIfChanged(write.targetPath, write.contents);
 
@@ -584,6 +601,7 @@ export async function runCheck({
   sourceDirectory = repositoryRoot,
   siteDirectory = siteRoot,
   manifestFile = manifestPath,
+  generationDate = new Date(),
   logInfo = console.log,
   logError = console.error,
 } = {}) {
@@ -606,11 +624,26 @@ export async function runCheck({
     sourceHashes.set(sourcePath, sha256(content));
     const entry = entriesBySource.get(sourcePath);
     if (entry) {
+      const markdown = content.toString("utf8");
       validationErrors.push(...validateSourceContent({
         sourcePath,
         content,
         kind: entry.kind,
       }));
+      if (entry.kind === "article" && entry.published && entry.contentPath) {
+        const expectedTargetUrl = resolveArticleTargetUrl({
+          contentPath: entry.contentPath,
+          generationDate,
+          legacyUrl: entry.legacyUrls?.[0],
+          publicationDate: frontmatterField(markdown, "date"),
+        });
+        if (entry.targetUrl !== expectedTargetUrl) {
+          validationErrors.push({
+            sourcePath,
+            message: `文章目標路由與 Nuxt 產生日不符：預期 ${expectedTargetUrl ?? "(missing)"}，清單為 ${entry.targetUrl ?? "(missing)"}；請執行 npm run content:import。`,
+          });
+        }
+      }
     }
   }
   for (const entry of manifest.entries) {

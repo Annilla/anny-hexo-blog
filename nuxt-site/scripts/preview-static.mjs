@@ -19,6 +19,7 @@ const contentTypes = new Map([
   [".txt", "text/plain; charset=utf-8"],
   [".webp", "image/webp"],
   [".wasm", "application/wasm"],
+  [".xml", "application/xml; charset=utf-8"],
   [".woff", "font/woff"],
   [".woff2", "font/woff2"],
 ]);

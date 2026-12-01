@@ -9,11 +9,18 @@
   "scripts": {
     "dev": "nuxt dev",
     "typecheck": "nuxt typecheck",
-    "generate": "nuxt generate",
+    "generate": "nuxt generate && npm run search:index && npm run metadata:generate",
+    "search:index": "node scripts/search-index.mjs",
+    "metadata:generate": "node scripts/site-metadata.mjs",
     "preview:static": "node scripts/preview-static.mjs",
+    "accept:static": "node scripts/static-acceptance.mjs",
+    "accept:local": "npm run typecheck && npm run content:check && npm run generate && npm run accept:static",
     "content:import": "node scripts/content-migration.mjs import",
     "content:check": "node scripts/content-migration.mjs check",
-    "test:content-migration": "node --test scripts/content-migration.test.mjs"
+    "test:content-migration": "node --test scripts/content-migration.test.mjs",
+    "test:blog-navigation": "node --test scripts/blog-navigation.test.mjs",
+    "test:search-index": "node --test scripts/search-index.test.mjs",
+    "test:site-metadata": "node --test scripts/site-metadata.test.mjs"
   },
   "dependencies": {
     "@nuxt/content": "3.16.2",

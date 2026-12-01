@@ -1,22 +1,56 @@
 schema: spec-driven
 
 context: |
-  專案類型: 個人介紹網站含部落格
-# Project context (optional)
-# This is shown to AI when creating artifacts.
-# Add your tech stack, conventions, style guides, domain knowledge, etc.
-# Example:
-#   context: |
-#     Tech stack: TypeScript, React, Node.js
-#     We use conventional commits
-#     Domain: e-commerce platform
+  專案：anny-hexo-blog（GitHub：Annilla/anny-hexo-blog）
+  語言：使用者溝通與 Spectra artifacts 採繁體中文；程式碼、指令、路徑及 API 名稱維持原文。
 
-# Per-artifact rules (optional)
-# Add custom rules for specific artifacts.
-# Example:
-#   rules:
-#     proposal:
-#       - Keep proposals under 500 words
-#       - Always include a "Non-goals" section
-#     tasks:
-#       - Break tasks into chunks of max 2 hours
+  目前架構：
+  - 根目錄是既有 Hexo 7.3.0 網站，`source`、`themes`、`_config.yml`、根目錄 package manifests 與部署設定屬於既有 Hexo 界線。
+  - `nuxt-site` 是同一儲存庫內獨立的 Nuxt 3.21.11 + Vue 3 + TypeScript + Nuxt Content 3.16.2 靜態品牌網站，有自己的 `package.json`、鎖定檔、`node_modules` 與 `.output/public`；不得建立根 workspace。
+  - 目前正式站仍是 Hexo；Nuxt 只供本機開發與靜態驗收。不得把本機通過推定為部署授權，也不得新增發布流程、憑證或遠端變更。
+  - 根目錄 `npm run generate` 是不部署的 Hexo 產生；根目錄 `npm run build` 實際執行 `hexo g -d` 並會部署，除非使用者明確授權部署，否則禁止執行。
+
+  內容與遷移：
+  - `source/_posts` 仍是 Hexo 與 Nuxt 的內容權威來源；匯入採單向流程，由 `nuxt-site/scripts/content-migration.mjs` 產生 `nuxt-site/content/imported` 與 `nuxt-site/data/migration-manifest.json`，不得回寫 Hexo 來源。
+  - `Portfolio.md` 在 Nuxt 對應 `/projects/`，`Resume.md` 對應 `/about/`。兩個舊日期網址只保留在 manifest 的追溯資料，不產生別名、轉址或 sitemap 項目；品牌頁只在 Nuxt 產生副本中改用產生當年。
+  - 一般已發布文章保留既有 Hexo 公開路由；發布日晚於 Nuxt 產生日的文章使用由 Nuxt content path 推導的路由，舊 Hexo 日期網址只作 `legacyUrls` 追溯資料。
+  - 每筆已匯入項目必須可追蹤 sourcePath、sourceHash、kind、legacyUrls、targetUrl、assets、published 與 exclusionReason。缺圖、大小寫不符、重複目標、非法日期、來源未同步或人工修改衝突必須阻擋驗收。
+
+  Nuxt 功能與輸出：
+  - 已有首頁、`/projects/` 與案例頁、`/about/`、`/blog/`、每頁十篇的分類、標籤、年度彙整、文章頁及 `/search/`。
+  - `npm run generate` 依序產生 Nuxt 靜態頁、公開文章與作品搜尋索引、`/atom.xml` 及 sitemap；canonical 正式來源為 `https://annilla.github.io`。
+  - `npm run preview:static` 是單純靜態檔案伺服器，不啟動 Nuxt 後端、SPA fallback 或重新導向；深層頁必須可直接開啟，未知路徑回應 404。
+  - 搜尋索引完全在建置時產生，僅包含公開文章與作品，索引缺少頁面或建置失敗時 `generate` 必須失敗。
+
+  前端與依賴慣例：
+  - Vue SFC 使用 TypeScript、嚴格型別與 `<style scoped>`；避免 `any`、鬆散轉型、直接 DOM 操作與自行重做既有元件。
+  - 使用穩定的 `v-for` key，清理訂閱／事件監聽，並明確處理 loading、error 與 empty 狀態；導覽、搜尋與分頁採可鍵盤操作的語意化 HTML。
+  - 優先使用 Nuxt 官方或內建能力。新增非官方直接依賴、CLI、開發工具、搜尋套件、UI／狀態管理套件前，必須說明必要性與替代方案，取得明確核准並記錄；Pagefind 或其他先前提及但未明確核准的套件不得直接安裝。
+  - 視覺值只能依已核准設計來源，不得從低解析截圖猜測精確間距、尺寸或未確認素材；首頁英文姓名使用 Satisfy。
+
+  驗證與指令：
+  - 在 `nuxt-site` 執行 `npm run dev`、`npm run content:import`、`npm run content:check`、`npm run typecheck`、`npm run generate`、`npm run preview:static`。
+  - `npm run accept:local` 是完整本機門檻，會檢查型別、內容、靜態產生、所有 sitemap 路由、圖片、導覽、搜尋、Atom、sitemap 與 404。
+  - 測試使用 Node.js 內建 `node:test`，可執行 `npm run test:content-migration`、`npm run test:blog-navigation`、`npm run test:search-index`、`npm run test:site-metadata`。
+  - Node.js 需求為 `^20.19.0` 或 `>=22.12.0`。驗收仍須保留根 Hexo 本機產生能力、未提交修改與既有內容。
+
+rules:
+  proposal:
+    - 明確區分變更屬於根 Hexo、隔離的 nuxt-site，或兩者的協作界面；說明不得修改的檔案與部署邊界。
+    - 將依賴新增、內容所有權、路由相容、靜態輸出與本機驗收寫成可判定的承諾，並明列非目標。
+    - 若涉及 UI、素材或正式網站切換，標示需要使用者核准的項目；不可把規劃、測試或本機驗收視為部署授權。
+  specs:
+    - 需求與情境必須區分 Hexo 正式行為、Nuxt 本機行為及不可部署的界線。
+    - 路由需求須定義 canonical、靜態檔案、直接深層請求、重新整理、未知路徑 404，以及 legacy URL 是否只作追溯。
+    - 遷移與產生失敗必須回報具體來源、路徑或網址及原因，且指定非零結束碼；不得以空內容、提示文字或 SPA fallback 偽裝成功。
+    - 只在設計來源已明確核准時寫入精確視覺值；未確認素材、間距、斷點或字型尺寸保留為 Open Question。
+  design:
+    - 說明內容來源、manifest、Nuxt Content、靜態路由、搜尋索引及 metadata 之間的資料流與唯一責任。
+    - 任何路由、canonical、alias 或 redirect 決策都要列出舊網址相容與 future-dated article 的取捨。
+    - 新增直接依賴或工具時，區分 Nuxt 官方、框架間接依賴與非官方直接依賴，列出必要性、官方／內建替代方案及核准狀態。
+    - 記錄失敗處理、Windows 大小寫、來源雜湊、人工修改衝突與驗證命令；禁止提出會改寫根 Hexo 來源或部署設定的快捷方案。
+  tasks:
+    - 每項任務列出明確範圍、驗收條件與最小必要驗證指令；前置任務只在真正有依賴時標示。
+    - nuxt-site 程式變更完成後至少執行對應測試、`npm run typecheck`，並在影響路由或靜態輸出時執行 `npm run generate` 或 `npm run accept:local`。
+    - 任務不得要求或默許執行根目錄 `npm run build`、部署、遠端 Pages 修改、增加憑證或刪除 Hexo。
+    - UI 或內容完成條件必須包含使用者審閱；未通過時不得標完成，僅明確接受的非阻擋視覺細節可延後記錄。

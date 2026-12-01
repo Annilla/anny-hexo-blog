@@ -35,8 +35,14 @@ test("品牌來源對應至確認的新路由並保留舊路由", () => {
 test("文章沿用 Hexo 實際路由和來源分類", () => {
   const entry = createManifestEntry({
     sourcePath: "source/_posts/Vue/Vue-3-Studies.md",
-    content: Buffer.from("---\ntitle: Vue\n---\n內容"),
-    record: { source: "_posts/Vue/Vue-3-Studies.md", path: "2025/03/01/Vue/Vue-3-Studies/", published: true },
+    content: Buffer.from("---\ntitle: Vue\ndate: 2025/03/01\n---\n內容"),
+    record: {
+      source: "_posts/Vue/Vue-3-Studies.md",
+      path: "2025/03/01/Vue/Vue-3-Studies/",
+      date: new Date("2025-03-01T00:00:00.000Z"),
+      published: true,
+    },
+    generationDate: new Date("2026-11-02T00:00:00.000Z"),
   });
 
   assert.equal(entry.kind, "article");
@@ -44,14 +50,42 @@ test("文章沿用 Hexo 實際路由和來源分類", () => {
   assert.equal(entry.contentPath, "content/imported/articles/Vue/Vue-3-Studies.md");
 });
 
-test("未來文章網址保留 Hexo 年份而不套用品牌頁日期規則", () => {
+test("文章發布日等於產生日時沿用 Hexo 實際路由", () => {
+  const publicationDate = new Date("2026-11-02T00:00:00.000Z");
   const entry = createManifestEntry({
-    sourcePath: "source/_posts/future-article.md",
-    content: Buffer.from("---\ntitle: Future\n---\n內容"),
-    record: { source: "_posts/future-article.md", path: "3017/12/04/future-article/", published: true },
+    sourcePath: "source/_posts/today.md",
+    content: Buffer.from("---\ntitle: Today\ndate: 2026/11/02\n---\n內容"),
+    record: {
+      source: "_posts/today.md",
+      path: "2026/11/02/today/",
+      date: publicationDate,
+      published: true,
+    },
+    generationDate: publicationDate,
   });
 
-  assert.equal(entry.targetUrl, "/3017/12/04/future-article/");
+  assert.equal(entry.targetUrl, "/2026/11/02/today/");
+});
+
+test("未來文章由 Nuxt 內容路徑產生公開網址並保留舊路由追溯", () => {
+  const publicationDate = new Date("3017-12-04T00:00:00.000Z");
+  const content = Buffer.from("---\ntitle: Future\ndate: 3017/12/04\n---\n內容");
+  const entry = createManifestEntry({
+    sourcePath: "source/_posts/Frontend/Future-Article.md",
+    content,
+    record: {
+      source: "_posts/Frontend/Future-Article.md",
+      path: "3017/12/04/Frontend/Future-Article/",
+      date: publicationDate,
+      published: true,
+    },
+    generationDate: new Date("2026-11-02T00:00:00.000Z"),
+  });
+
+  assert.equal(entry.targetUrl, "/imported/articles/frontend/future-article/");
+  assert.deepEqual(entry.legacyUrls, ["/3017/12/04/Frontend/Future-Article/"]);
+  assert.equal(entry.contentPath, "content/imported/articles/Frontend/Future-Article.md");
+  assert.equal(entry.sourceHash, createHash("sha256").update(content).digest("hex"));
 });
 
 test("未公開文章保留來源雜湊但不產生 Nuxt 目標", () => {
@@ -239,6 +273,28 @@ test("同步檢查阻擋重複目標路由與目的檔", () => {
   assert.ok(messages.some((message) => message.includes("匯入目的檔重複（忽略大小寫）")));
 });
 
+test("同步檢查阻擋缺少 Nuxt 內容路徑的公開文章", () => {
+  const entry = {
+    sourcePath: "source/_posts/missing-content.md",
+    sourceHash: "source-hash",
+    kind: "article",
+    targetUrl: "/example/",
+    contentPath: null,
+    contentHash: null,
+    assets: [],
+    published: true,
+  };
+  const errors = validateManifestState({
+    entries: [entry],
+    currentSources: new Set([entry.sourcePath]),
+    sourceHashes: new Map([[entry.sourcePath, entry.sourceHash]]),
+    targetHashes: new Map(),
+    assetPaths: new Set(),
+  });
+
+  assert.ok(errors.some((error) => error.message.includes("公開文章缺少 Nuxt 匯入內容路徑")));
+});
+
 test("本機資源路徑檢查保留檔名大小寫", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "spectra-asset-case-"));
   try {
@@ -349,6 +405,61 @@ test("失敗內容檢查會回報具體來源路徑並設定非零結束碼", as
     assert.match(output.join("\n"), /source\/images\/photo\.png/);
     assert.deepEqual(await readFile(sourceFile), currentSource);
     assert.deepEqual(await readFile(targetFile), target);
+  } finally {
+    process.exitCode = originalExitCode;
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("內容檢查拒絕未來文章仍使用 Hexo 日期網址", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "spectra-future-route-check-"));
+  const repositoryRoot = path.join(root, "repository");
+  const siteRoot = path.join(root, "site");
+  const sourcePath = "source/_posts/Frontend/Future-Article.md";
+  const contentPath = "content/imported/articles/Frontend/Future-Article.md";
+  const content = Buffer.from("---\ntitle: Future\ndate: 3017/12/04\n---\n內容");
+  const sourceHash = createHash("sha256").update(content).digest("hex");
+  const sourceFile = path.join(repositoryRoot, sourcePath);
+  const targetFile = path.join(siteRoot, contentPath);
+  const manifestFile = path.join(siteRoot, "data", "migration-manifest.json");
+  const output = [];
+  const originalExitCode = process.exitCode;
+
+  try {
+    await mkdir(path.dirname(sourceFile), { recursive: true });
+    await mkdir(path.dirname(targetFile), { recursive: true });
+    await mkdir(path.dirname(manifestFile), { recursive: true });
+    await writeFile(sourceFile, content);
+    await writeFile(targetFile, content);
+    await writeFile(manifestFile, JSON.stringify({
+      entries: [{
+        sourcePath,
+        sourceHash,
+        kind: "article",
+        legacyUrls: ["/3017/12/04/Frontend/Future-Article/"],
+        targetUrl: "/3017/12/04/Frontend/Future-Article/",
+        contentPath,
+        contentHash: sourceHash,
+        assets: [],
+        published: true,
+        exclusionReason: null,
+      }],
+    }));
+
+    process.exitCode = undefined;
+    await runCheck({
+      sourceDirectory: repositoryRoot,
+      siteDirectory: siteRoot,
+      manifestFile,
+      generationDate: new Date("2026-11-02T00:00:00.000Z"),
+      logError: (message) => output.push(message),
+    });
+
+    assert.equal(process.exitCode, 1);
+    assert.match(output.join("\n"), /文章目標路由與 Nuxt 產生日不符/);
+    assert.match(output.join("\n"), /\/imported\/articles\/frontend\/future-article\//);
+    assert.deepEqual(await readFile(sourceFile), content);
+    assert.deepEqual(await readFile(targetFile), content);
   } finally {
     process.exitCode = originalExitCode;
     await rm(root, { recursive: true, force: true });

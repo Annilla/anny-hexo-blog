@@ -1,6 +1,6 @@
 ## Purpose
 
-Preserve published Hexo articles and useful blog features in the parallel static Nuxt website. Preserve article URLs while using new routes and current-year dates for the migrated Portfolio and Resume brand pages. Make migration completeness, article URL compatibility and service-independent search verifiable before production changes.
+Preserve published Hexo articles and useful blog features in the parallel static Nuxt website. Preserve ordinary article URLs while allowing Nuxt to generate routes for published future-dated articles, and use new routes and current-year dates for the migrated Portfolio and Resume brand pages. Make migration completeness, article route behavior and service-independent search verifiable before production changes.
 
 ## ADDED Requirements
 
@@ -24,18 +24,24 @@ Import and validation MUST report source changes, unsupported syntax, invalid me
 - **THEN** import reports the conflicting path and fails without overwriting those edits
 
 ### Requirement: Published article URL and asset compatibility
-The site SHALL preserve existing public article URLs and usable article navigation entry points using generated static pages. URL mapping MUST be based on the actual Hexo route baseline and publication settings, including future dates, timezone and slug behavior. Local asset paths MUST preserve exact case and encoding. Article compatibility MUST NOT depend on server-side redirects. This requirement does not preserve the former dated Portfolio or Resume page URLs; those pages use /projects/ and /about/ as specified separately.
+The site SHALL preserve existing public article URLs and usable article navigation entry points using generated static pages when an article's publication date is not later than the static generation date. For a published article whose publication date is later than the generation date, the Nuxt project SHALL generate the target URL using its normal content route rules. That generated URL SHALL become the article's target in navigation and canonical output; the former Hexo date URL SHALL NOT be required or introduced through compatibility mapping, an alias or a redirect. The manifest SHALL retain former Hexo routes only as provenance. URL decisions MUST retain source timezone and slug behavior without modifying the source article date, content or hash. Local asset paths MUST preserve exact case and encoding. Article compatibility MUST NOT depend on server-side redirects. This requirement does not preserve the former dated Portfolio or Resume page URLs; those pages use /projects/ and /about/ as specified separately.
 
-#### Scenario: Preserve an unusual article publication date
-- **WHEN** the source route baseline includes a published article with a future year
-- **THEN** its article URL remains accessible without silently changing its year to the current year
+#### Scenario: Preserve an ordinary article URL
+- **WHEN** a published article's source publication date is not later than the static generation date
+- **THEN** its actual Hexo public URL remains directly accessible from the Nuxt static output
+
+#### Scenario: Generate a future-dated article URL
+- **WHEN** the source includes a published article whose publication date is later than the static generation date
+- **THEN** Nuxt generates the article target URL with the project's normal content route rules
+- **AND** the generated static page, article navigation and canonical output use that target URL without changing the source article date, content or hash
+- **AND** the former Hexo date URL is provenance only and is not added through compatibility mapping, an alias or a redirect
 
 #### Scenario: Validate a referenced local image
 - **WHEN** a published page references a local image with a missing file or mismatched filename case
 - **THEN** validation reports the page and image path and blocks acceptance
 
 ### Requirement: New routes for migrated brand pages
-Portfolio.md content SHALL be available at /projects/ and Resume.md content SHALL be available at /about/. The Nuxt static output MUST NOT generate the former Hexo routes /3017/12/01/Portfolio/ or /3017/12/03/Resume/, aliases, or redirects. The legacy source routes SHALL appear only as provenance in the migration manifest and MUST NOT be generated as content routes. The new routes SHALL be the canonical and sitemap routes for these pages. On every Nuxt static generation, the date year in each generated brand-page copy MUST be the current calendar year at generation time, preserving the source month and day. This date transformation MUST NOT modify the source Markdown or Hexo output, and MUST NOT affect article dates or routes.
+Portfolio.md content SHALL be available at /projects/ and Resume.md content SHALL be available at /about/. The Nuxt static output MUST NOT generate the former Hexo routes /3017/12/01/Portfolio/ or /3017/12/03/Resume/, aliases, or redirects. The legacy source routes SHALL appear only as provenance in the migration manifest and MUST NOT be generated as content routes. The new routes SHALL be the canonical and sitemap routes for these pages. On every Nuxt static generation, the date year in each generated brand-page copy MUST be the current calendar year at generation time, preserving the source month and day. This date transformation MUST NOT modify the source Markdown or Hexo output, and MUST NOT change article dates or article route-generation rules.
 
 #### Scenario: Generate migrated brand pages
 - **WHEN** the Nuxt site is generated with Portfolio.md and Resume.md as sources
@@ -47,7 +53,7 @@ Portfolio.md content SHALL be available at /projects/ and Resume.md content SHAL
 - **WHEN** Nuxt generates the brand pages with the system date fixed to 2026-11-02
 - **THEN** the generated Portfolio and Resume date metadata use 2026 while preserving source month and day
 - **AND** the source files retain their original dates and their hashes remain unchanged
-- **AND** published article dates and URLs are unchanged
+- **AND** the generated article dates and route-generation rules are unchanged by the brand-page transformation
 
 ##### Example: Update only the generated brand-page year
 - **GIVEN** source dates 3017/12/01 for Portfolio.md and 3017/12/03 for Resume.md

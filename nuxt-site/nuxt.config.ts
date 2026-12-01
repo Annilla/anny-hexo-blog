@@ -1,4 +1,7 @@
 import migrationManifestData from "./data/migration-manifest.json";
+import { siteFileUrl, siteUrl } from "./data/site.mjs";
+import { buildBlogPrerenderRoutes } from "./scripts/blog-navigation.mjs";
+import { loadBlogNavigation } from "./scripts/blog-navigation-loader.mjs";
 import { transformBrandPageDate } from "./scripts/brand-page-date.mjs";
 import { projectCases } from "./data/project-cases";
 
@@ -17,16 +20,11 @@ interface PublishedArticleRoute {
 }
 
 const migrationManifest = migrationManifestData as { entries: MigrationManifestEntry[] };
-const publishedArticleRoutes = migrationManifest.entries
-  .filter((entry): entry is MigrationManifestEntry & { targetUrl: string; contentPath: string } =>
-    entry.kind === "article"
-    && entry.published === true
-    && typeof entry.targetUrl === "string"
-    && typeof entry.contentPath === "string")
-  .map((entry) => ({
-    url: entry.targetUrl,
-    contentPath: `/${entry.contentPath.replace(/^content\//, "").replace(/\.md$/i, "").toLowerCase()}`,
-  })) satisfies PublishedArticleRoute[];
+const { articleRoutes, blogNavigation } = loadBlogNavigation(
+  migrationManifest.entries,
+  new URL(".", import.meta.url),
+);
+const publishedArticleRoutes = articleRoutes as PublishedArticleRoute[];
 
 export default defineNuxtConfig({
   modules: ["@nuxt/content"],
@@ -34,6 +32,8 @@ export default defineNuxtConfig({
   runtimeConfig: {
     public: {
       articleRoutes: publishedArticleRoutes,
+      blogNavigation,
+      siteUrl,
     },
   },
   app: {
@@ -44,6 +44,12 @@ export default defineNuxtConfig({
       link: [
         { rel: "preconnect", href: "https://fonts.googleapis.com" },
         { rel: "preconnect", href: "https://fonts.gstatic.com", crossorigin: "" },
+        {
+          rel: "alternate",
+          type: "application/atom+xml",
+          title: "Anny Chang Atom Feed",
+          href: siteFileUrl("/atom.xml"),
+        },
         {
           rel: "stylesheet",
           href: "https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,700;1,700&family=Noto+Serif+TC:wght@400;700&family=Satisfy&display=swap",
@@ -77,9 +83,10 @@ export default defineNuxtConfig({
   nitro: {
     prerender: {
       routes: [
-        "/blog/",
         "/projects/",
         "/about/",
+        "/search/",
+        ...buildBlogPrerenderRoutes(blogNavigation),
         ...publishedArticleRoutes.map(({ url }) => url),
         ...projectCases.map(({ slug }) => `/projects/${slug}/`),
       ],
